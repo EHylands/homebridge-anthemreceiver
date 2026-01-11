@@ -63,11 +63,12 @@ export class AnthemReceiverHomebridgePlatform implements DynamicPlatformPlugin {
         if(!this.Controller.AddControllingZone(1, this.Zone1Name, true)){
           this.log.error('Error adding zone 1 to controller');
         }
-
-        if(!this.Controller.AddControllingZone(2, this.Zone2Name, false)){
-          this.log.error('Error adding zone 2 to controller');
+        
+        if (this.Controller.GetConfiguredZoneNumber() > 1){ // SLM only has one zone
+          if(!this.Controller.AddControllingZone(2, this.Zone2Name, false)){
+            this.log.error('Error adding zone 2 to controller');
+          }
         }
-
         // Start operation when controller is ready
         this.Controller.on('ControllerReadyForOperation', () => {
           this.DumpControllerInfo();
@@ -125,7 +126,7 @@ export class AnthemReceiverHomebridgePlatform implements DynamicPlatformPlugin {
   discoverDevices() {
 
     this.log.info('-----------------------------------------');
-    this.log.info('Configuring Hombebridge Accessories');
+    this.log.info('Configuring Homebridge Accessories');
     this.log.info('-----------------------------------------');
 
     const Inputs = this.Controller.GetInputs();
@@ -133,7 +134,6 @@ export class AnthemReceiverHomebridgePlatform implements DynamicPlatformPlugin {
     if(this.PanelBrightness){
       this.AddBrightnessAccessory();
     }
-
     if(this.Zone1Active){
       const AnthemReceiver = new HKPowerInputAccessory(this, this.Controller, 1);
       this.AnthemReceiverPowerInputArray.push(AnthemReceiver);

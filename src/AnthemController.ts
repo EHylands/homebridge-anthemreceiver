@@ -27,12 +27,13 @@ export enum AnthemReceiverModel {
   MRX540 = 'MRX 540',
   MRX740 = 'MRX 740',
   MRX1140 = 'MRX 1140',
+  MRXSLM = 'MRX SLM',
   AVM60 = 'AVM 60',
   AVM70 = 'AVM 70',
   AVM90 = 'AVM 90'
 }
 
-export enum AnthemAudioListenningMode {
+export enum AnthemAudioListeningMode {
   NONE = 0,
   ANTHEMLOGIC_CINEMA = 1,
   ANTHEMLOGIC_MUSIC = 2,
@@ -61,6 +62,7 @@ const AllAnthemReceiverModel = [
   AnthemReceiverModel.MRX540,
   AnthemReceiverModel.MRX740,
   AnthemReceiverModel.MRX1140,
+  AnthemReceiverModel.MRXSLM,
   AnthemReceiverModel.AVM60,
   AnthemReceiverModel.AVM70,
   AnthemReceiverModel.AVM90,
@@ -79,6 +81,7 @@ const ProtocolV01Model = [
 const ProtocolV02Model = [
   AnthemReceiverModel.MRX540,
   AnthemReceiverModel.MRX740,
+  AnthemReceiverModel.MRXSLM,
   AnthemReceiverModel.MRX1140,
   AnthemReceiverModel.AVM70,
   AnthemReceiverModel.AVM90,
@@ -151,7 +154,7 @@ export class AnthemZone{
   private PowerConfigured = false;
   private VolumePercentage = 0;
   private Volume = 0;
-  private AudioListenningMode = AnthemAudioListenningMode.NONE;
+  private AudioListeningMode = AnthemAudioListeningMode.NONE;
   ZoneName = '';
 
   constructor(ZoneNumber: number, ZoneName: string, IsMainZone: boolean) {
@@ -225,12 +228,12 @@ export class AnthemZone{
     return this.PowerConfigured;
   }
 
-  SetALM(AudioListenningMode:number){
-    this.AudioListenningMode = AudioListenningMode;
+  SetALM(AudioListeningMode:number){
+    this.AudioListeningMode = AudioListeningMode;
   }
 
   GetALM():number{
-    return this.AudioListenningMode;
+    return this.AudioListeningMode;
   }
 }
 
@@ -475,12 +478,28 @@ export class AnthemController extends TypedEmitter<AnthemControllerEvent> {
       }
 
       if(this.IsProtocolV02()){
-        this.QueueCommand('GCFPB?');
+        if(this.ReceiverModel == AnthemReceiverModel.MRXSLM){ // MRX SLM only has an LED
+          this.QueueCommand('GCLEDB?');
+        }else{
+          this.QueueCommand('GCFPB?');
+        }
       }
     }
 
     SetPanelBrightness(Brightness:number){
-      this.QueueCommand('GCFPB' + Brightness);
+      if(this.ReceiverModel == AnthemReceiverModel.MRXSLM){ // MRX SLM only has an LED with four options.
+        Brightness = Math.round(Brightness / 33);
+        this.emit('ShowDebugInfo', 'Brightness rounded: '+Brightness); 
+        Brightness = 
+          Brightness < 1 ? 0 :
+          Brightness < 2 ? 40 :
+          Brightness < 3 ? 80 : 100 ;
+        this.QueueCommand('GCLEDB' + Brightness);
+        this.QueueCommand('GCLEDB?');
+      }else{
+        this.QueueCommand('GCFPB' + Brightness);
+        this.QueueCommand('GCFPB?');
+      }
       this.SendCommand();
     }
 
@@ -880,7 +899,8 @@ export class AnthemController extends TypedEmitter<AnthemControllerEvent> {
     //
     // Availability: All model
     ToggleConfigMenu(){
-      this.QueueCommand('Z1SMDt');
+      if(this.ReceiverModel == AnthemReceiverModel.MRXSLM) return; // MRX SLM Does not support on-screen config menu.
+      this.QueueCommand('Z1SMD');
       this.SendCommand();
     }
 
@@ -890,6 +910,7 @@ export class AnthemController extends TypedEmitter<AnthemControllerEvent> {
     //
     // Availability: All model
     GetConfigMenuState(){
+      if(this.ReceiverModel == AnthemReceiverModel.MRXSLM) return; // MRX SLM Does not support on-screen config menu.
       this.QueueCommand('Z1SMD?');
     }
 
@@ -1045,7 +1066,17 @@ export class AnthemController extends TypedEmitter<AnthemControllerEvent> {
           // Get Panel Brightness
           if(Response.substring(0, 5) === 'GCFPB' ){
             this.PanelBrightness = Number(Response.substring(5, Response.length));
-
+            if(this.CurrentState === ControllerState.Operation){
+              this.emit('PanelBrightnessChange', this.PanelBrightness);
+            }
+          }
+          // Get LED Brightness for MRX SLM
+          if(Response.substring(0, 6) === 'GCLEDB' ){
+            this.PanelBrightness = Number(Response.substring(6, Response.length));
+            this.PanelBrightness = 
+              this.PanelBrightness == 0 ? 0 :
+              this.PanelBrightness == 40 ? 33 :
+              this.PanelBrightness == 80 ? 66 : 100; // Map request and response to four brightness values.
             if(this.CurrentState === ControllerState.Operation){
               this.emit('PanelBrightnessChange', this.PanelBrightness);
             }
@@ -1144,10 +1175,9 @@ export class AnthemController extends TypedEmitter<AnthemControllerEvent> {
             for(let i = 0 ; i < Response.length-2; i++){
               if(TempString.substring(i, i+2) === 'IN'){
                 const InputNumber = Number(TempString.substring(0, i));
-                const Name = TempString.substring(i+2, TempString.length);
-
+                let Name = TempString.substring(i+2, TempString.length);
+                Name = this.ReceiverModel == AnthemReceiverModel.MRXSLM ? Buffer.from(Name, 'hex').toString() : Name;
                 this.InputNameArray[InputNumber-1] = Name;
-
                 if(this.CurrentState === ControllerState.Operation){
                   if(InputNumber === this.InputNameArray.length){
                     if(this.GetInputHasChange()){
